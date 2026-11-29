@@ -34,6 +34,11 @@ AREA_VERSION = "extracted-device-area-v1"
 # Retain the original public constant for existing evidence consumers.
 SKY130_DECK_SHA256 = ORIGINAL_DECK_SHA256
 AREA_DEFINITION = "sum_of_extracted_electrical_device_recognition_regions"
+# Cap credited MOS source/drain diffusion length per side (um * W) so oversized
+# S/D diffusion slabs cannot inflate raw_area_utilization. SKY130 minimum
+# single-column contacted S/D extension is 0.285 um; 0.50 um covers >99.8% of
+# normal layouts while closing multi-micron diffusion-bloating exploits.
+MAX_MOS_SD_EXT_UM = 0.50
 _MIM_ALIASES = {
     "sky130_fd_pr__cap_mim_m3_1": "sky130_fd_pr__model__cap_mim",
     "sky130_fd_pr__cap_mim_m3_2": "sky130_fd_pr__model__cap_mim_m4",
@@ -96,9 +101,12 @@ def _parameter_area(kind, parameters, length_scale):
     for name in required:
         _positive(parameters[name], f"{kind}.{name}", zero=name in {"AS", "AD"})
     if kind == "MOS":
-        return {"channel_um2": parameters["W"] * parameters["L"] / area_scale,
-                "source_diffusion_um2": parameters["AS"] / area_scale,
-                "drain_diffusion_um2": parameters["AD"] / area_scale}
+        w_um = parameters["W"] / length_scale
+        l_um = parameters["L"] / length_scale
+        max_sd_um2 = w_um * MAX_MOS_SD_EXT_UM
+        return {"channel_um2": w_um * l_um,
+                "source_diffusion_um2": min(parameters["AS"] / area_scale, max_sd_um2),
+                "drain_diffusion_um2": min(parameters["AD"] / area_scale, max_sd_um2)}
     return {"body_um2" if kind == "R" else "plate_overlap_um2": parameters["A"] / area_scale}
 
 

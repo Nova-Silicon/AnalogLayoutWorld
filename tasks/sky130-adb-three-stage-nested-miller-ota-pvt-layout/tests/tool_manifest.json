@@ -7,7 +7,7 @@
     "analoglayoutworld/data/paper-v1.json": "8cb1bc1b25443497c84605ab1a3b66ce5773b99b7ced4adfc6375c7ac9992690",
     "analoglayoutworld/scoring.py": "b0281399bf1249cecdcc49ff51546cde4d3b15c1618ee5b69ef7cebcd015b063",
     "eda/__init__.py": "67b3b1f759e467ce03ca90e52425c0896d4d35293e71360d0408efe57a647cfb",
-    "eda/area_extracted.py": "60ce549f6285b1c679287a84590f7dccde8360787b68a40279aab62ce0096a58",
+    "eda/area_extracted.py": "57598622332a7c8443f0193e0cc4379643732f8ce013a7e5e8748f24993ec677",
     "eda/area_magic_extracted.py": "3f4126765e6f9ec89b7c62fa19caebcfd5675bdd69e1f76060e992efc2c58b39",
     "eda/area_v2.py": "f3472b6af681a9353ff9ab2ab55af48bf80f44887eba2c27fa62302690ee0625",
     "eda/bjt_reference.py": "d1158b0d41737c936ff32c43f7a67fbccf4dcf944e1f32e44920d5e5fb1c3c6c",
