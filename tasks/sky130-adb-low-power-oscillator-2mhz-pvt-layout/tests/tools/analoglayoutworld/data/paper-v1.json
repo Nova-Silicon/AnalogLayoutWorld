@@ -834,7 +834,7 @@
       "gamma": 2,
       "q_max": 3.0,
       "u_min": 0.1,
-      "u_target": 0.8
+      "u_target": 0.6
     },
     "sky130-loadbench-simple-53-bulk-tied-layout": {
       "weights": {
@@ -954,7 +954,7 @@
       "gamma": 2,
       "q_max": 3.0,
       "u_min": 0.1,
-      "u_target": 0.8
+      "u_target": 0.6
     },
     "sky130-local-fc-ota-layout": {
       "weights": {

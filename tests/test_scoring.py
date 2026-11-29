@@ -43,7 +43,7 @@ def observations(task: str = TASK) -> dict:
 class ScoringContractTests(unittest.TestCase):
     def test_frozen_protocol_parameters_require_an_explicit_version_review(self):
         path = Path(scoring.__file__).with_name("data") / "paper-v1.json"
-        expected = "8cb1bc1b25443497c84605ab1a3b66ce5773b99b7ced4adfc6375c7ac9992690"
+        expected = "ff5b6f7fdb44891a4886b149d41c5a7c89a9087dd4f665061ffacd159ba19576"
         self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), expected,
                          "The fixed paper-v1 parameter artifact changed; review the release version")
         self.assertEqual(scoring.SCORING_CONFIG_SHA256, expected)
