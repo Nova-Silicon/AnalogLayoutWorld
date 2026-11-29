@@ -85,11 +85,13 @@ class Grid:
         nl = max(1, len(self.layers))
         p = max(P["grid_min_pitch_um"], math.sqrt(w * h * nl / (4 * P["grid_max_cells"])),
                 math.sqrt(area / P["grid_max_cells"]))
-        self.pitch = p
-        self.nx = max(1, int(math.ceil(w / p)) + 1)
-        self.ny = max(1, int(math.ceil(h / p)) + 1)
+        pd = max(1, int(round(p / self.dbu)))
+        self.pd = pd
+        self.pitch = pd * self.dbu
+        self.nx = max(1, (max(0, bb.width()) + pd - 1) // pd + 1)
+        self.ny = max(1, (max(0, bb.height()) + pd - 1) // pd + 1)
+        self.origin_dbu = (bb.left, bb.bottom)
         self.origin = (bb.left * self.dbu, bb.bottom * self.dbu)
-        pd = int(round(p / self.dbu))
         cov = {}
         for m in self.layers:
             a = tm.net_region(key, m).rasterize(kdb.Point(bb.left, bb.bottom), kdb.Vector(pd, pd),
@@ -108,8 +110,8 @@ class Grid:
         self.n = n
 
     def cell(self, x, y):
-        j = int((x - self.origin[0]) / self.pitch)
-        i = int((y - self.origin[1]) / self.pitch)
+        j = (int(round(x / self.dbu)) - self.origin_dbu[0]) // self.pd
+        i = (int(round(y / self.dbu)) - self.origin_dbu[1]) // self.pd
         return min(max(i, 0), self.ny - 1), min(max(j, 0), self.nx - 1)
 
     def node_near(self, m, i, j, r=2):
