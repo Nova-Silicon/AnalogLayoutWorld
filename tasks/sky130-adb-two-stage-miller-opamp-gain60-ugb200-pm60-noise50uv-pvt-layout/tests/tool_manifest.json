@@ -31,7 +31,7 @@
     "eda/quality/meaningless.py": "eae38a780300e6c23d5d4ed8c0399c1633c08cc9e34a98878552d61a4ec8c0fb",
     "eda/quality/model.py": "040653b6ab1ce61da9ab5efe55b13e7f6a41cfa804d1082bf41860b3d19305b4",
     "eda/quality/names.py": "2e596ce5d7ad1ee31c08ccfa295e619b9fab7baf9e8c2ae924753e6d2ceaaba3",
-    "eda/quality/power.py": "3450b8b42b18effc20a8fbc0884f7f428e3e4812660e3ea4485c5a5175ddde31",
+    "eda/quality/power.py": "1e1783aae7ce6e03dcfe8dc1825a757b87d94170b38486f8bc25002946c1540e",
     "eda/rc_reduce.py": "6a0331e40828cb557c135db9082b1c4192cf7ee0de2a5f862640cce230c85620",
     "eda/reference.py": "40acfd4aea5085418dfe33064b9201c2c501d320755a95755b9d663e824e2b08",
     "eda/resistor_reference.py": "b236de8a999961d84de47699a4be88f32009ff6eb6035b902ea96f4d1481ccea",
