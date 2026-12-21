@@ -34,6 +34,12 @@ AREA_VERSION = "extracted-device-area-v1"
 # Retain the original public constant for existing evidence consumers.
 SKY130_DECK_SHA256 = ORIGINAL_DECK_SHA256
 AREA_DEFINITION = "sum_of_extracted_electrical_device_recognition_regions"
+# Cap total credited MOS source+drain diffusion area symmetrically at
+# 2 * MAX_MOS_SD_EXT_UM * W (1.00 um * W). Capping the combined AS+AD sum
+# keeps credited area invariant under parallel-MOS mirroring and S/D swaps
+# (including KLayout 0.30.12 #2494 and S==D devices) while closing multi-micron
+# diffusion-bloating exploits.
+MAX_MOS_SD_EXT_UM = 0.50
 _MIM_ALIASES = {
     "sky130_fd_pr__cap_mim_m3_1": "sky130_fd_pr__model__cap_mim",
     "sky130_fd_pr__cap_mim_m3_2": "sky130_fd_pr__model__cap_mim_m4",
@@ -96,9 +102,12 @@ def _parameter_area(kind, parameters, length_scale):
     for name in required:
         _positive(parameters[name], f"{kind}.{name}", zero=name in {"AS", "AD"})
     if kind == "MOS":
-        return {"channel_um2": parameters["W"] * parameters["L"] / area_scale,
-                "source_diffusion_um2": parameters["AS"] / area_scale,
-                "drain_diffusion_um2": parameters["AD"] / area_scale}
+        w_um = parameters["W"] / length_scale
+        l_um = parameters["L"] / length_scale
+        raw_sd_um2 = (parameters["AS"] + parameters["AD"]) / area_scale
+        max_sd_um2 = 2.0 * MAX_MOS_SD_EXT_UM * w_um
+        return {"channel_um2": w_um * l_um,
+                "sd_diffusion_um2": min(raw_sd_um2, max_sd_um2)}
     return {"body_um2" if kind == "R" else "plate_overlap_um2": parameters["A"] / area_scale}
 
 

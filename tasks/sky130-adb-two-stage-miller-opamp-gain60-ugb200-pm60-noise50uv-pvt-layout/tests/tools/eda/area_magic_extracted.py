@@ -15,6 +15,9 @@ from pathlib import Path
 import re
 
 VERSION = "gds-native-device-area-v1"
+# Symmetric total MOS source+drain diffusion cap (2 * 0.50 * W = 1.00 um * W),
+# matching src/eda/area_extracted.py so all tasks close S/D bloating uniformly.
+MAX_MOS_SD_EXT_UM = 0.50
 _MOS = frozenset({
     "sky130_fd_pr__nfet_01v8", "sky130_fd_pr__pfet_01v8",
     "sky130_fd_pr__nfet_01v8_lvt", "sky130_fd_pr__pfet_01v8_lvt",
@@ -153,7 +156,8 @@ def measure_extracted_area(extracted_path, *, extraction_script,
         native = {key: _number(value, f"{tokens[0]}.{key}", zero=key in {"as", "ad", "ps", "pd"})
                   for key, value in params.items()}
         terms = {"channel_um2": native["w"] * native["l"],
-                 "source_um2": native["as"], "drain_um2": native["ad"]} if kind == "MOS" else {
+                 "sd_um2": min(native["as"] + native["ad"],
+                               2.0 * MAX_MOS_SD_EXT_UM * native["w"])} if kind == "MOS" else {
                      "plate_um2" if kind == "C" else "body_um2": native["w"] * native["l"]}
         area = math.fsum(terms.values())
         if not math.isfinite(area) or area <= 0:
