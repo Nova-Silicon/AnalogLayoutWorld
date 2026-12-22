@@ -1,6 +1,6 @@
 """Measure saved SKY130 LVS recognition geometry without running extraction.
 
-MOS: channel W*L plus extractor-apportioned source/drain diffusion AS+AD.
+MOS: measure W*L + AS + AD and cap the combined diffusion for scoring.
 R/C: extractor A (preserved by series/parallel combination).
 BJT: C/B/E recognition regions, unioned within each physical abstract and
 summed over primary and combined abstracts. Substrate is excluded.
@@ -30,16 +30,18 @@ from .lvs_policy import (
 )
 
 
-AREA_VERSION = "extracted-device-area-v1"
+AREA_VERSION = "extracted-device-area-v2"
 # Retain the original public constant for existing evidence consumers.
 SKY130_DECK_SHA256 = ORIGINAL_DECK_SHA256
-AREA_DEFINITION = "sum_of_extracted_electrical_device_recognition_regions"
+AREA_DEFINITION = "sum_of_device_recognition_areas_with_capped_mos_diffusion"
 # Cap total credited MOS source+drain diffusion area symmetrically at
 # 2 * MAX_MOS_SD_EXT_UM * W (1.00 um * W). Capping the combined AS+AD sum
 # keeps credited area invariant under parallel-MOS mirroring and S/D swaps
 # (including KLayout 0.30.12 #2494 and S==D devices) while closing multi-micron
 # diffusion-bloating exploits.
 MAX_MOS_SD_EXT_UM = 0.50
+MOS_AREA_BASIS = f"W*L+min(AS+AD,{2 * MAX_MOS_SD_EXT_UM:.2f}um*W)"
+_KIND_NAMES = {"MOS": "mos", "R": "resistor", "C": "capacitor", "BJT": "bjt"}
 _MIM_ALIASES = {
     "sky130_fd_pr__cap_mim_m3_1": "sky130_fd_pr__model__cap_mim",
     "sky130_fd_pr__cap_mim_m3_2": "sky130_fd_pr__model__cap_mim_m4",
@@ -94,8 +96,24 @@ def _kind(device):
     return mapping[name]
 
 
-def _parameter_area(kind, parameters, length_scale):
-    """Native merged parameters already include physical multiplicity."""
+def device_area_totals(rows):
+    """Use identical grouping for both sums so uncapped totals agree exactly."""
+    def by_kind(field):
+        return {name: math.fsum(row[field] for row in rows if row["kind"] == kind)
+                for kind, name in _KIND_NAMES.items()}
+
+    credited = by_kind("area_um2")
+    return {"area_um2": math.fsum(credited.values()), "kind_totals_um2": credited,
+            "extracted_area_um2": math.fsum(by_kind("extracted_area_um2").values())}
+
+
+def _diffusion_um2(parameters, length_scale, hierarchy_mag2):
+    return (parameters["AS"] + parameters["AD"]) / length_scale**2 * hierarchy_mag2
+
+
+def _parameter_area(kind, parameters, length_scale, *, hierarchy_mag2=1.0):
+    """Return credited components in top-level µm², including hierarchy once."""
+    _positive(hierarchy_mag2, "hierarchy area factor")
     area_scale = length_scale * length_scale
     required = {"MOS": ("W", "L", "AS", "AD"), "R": ("A",), "C": ("A",)}[kind]
     _require(all(p in parameters for p in required), f"Missing {kind} parameters: {required}")
@@ -104,11 +122,13 @@ def _parameter_area(kind, parameters, length_scale):
     if kind == "MOS":
         w_um = parameters["W"] / length_scale
         l_um = parameters["L"] / length_scale
-        raw_sd_um2 = (parameters["AS"] + parameters["AD"]) / area_scale
-        max_sd_um2 = 2.0 * MAX_MOS_SD_EXT_UM * w_um
-        return {"channel_um2": w_um * l_um,
+        raw_sd_um2 = _diffusion_um2(parameters, length_scale, hierarchy_mag2)
+        # The extension limit is a fixed physical length. Only W scales with MAG.
+        max_sd_um2 = 2.0 * MAX_MOS_SD_EXT_UM * w_um * math.sqrt(hierarchy_mag2)
+        return {"channel_um2": w_um * l_um * hierarchy_mag2,
                 "sd_diffusion_um2": min(raw_sd_um2, max_sd_um2)}
-    return {"body_um2" if kind == "R" else "plate_overlap_um2": parameters["A"] / area_scale}
+    key = "body_um2" if kind == "R" else "plate_overlap_um2"
+    return {key: parameters["A"] / area_scale * hierarchy_mag2}
 
 
 def _unit_evidence(lvsdb_path, result_path, deck_path, result):
@@ -352,25 +372,26 @@ def extract_device_area(lvsdb_path: Path, *, top: str, lvs_result_path: Path,
                "origin": "saved_klayout_lvsdb"}
         if kind == "BJT":
             area, physical = _bjt_area(database, device, cache)
+            area *= hierarchy_mag2
             row.update(area_basis="per_physical_abstract_union_C_B_E_excluding_substrate",
                        physical_abstracts=physical, area_components_um2={"recognition_union_um2": area})
             # One abstract is one extractor-created emitter, including combined
             # abstracts; NE is independently accumulated by the native combiner.
             _require(math.isclose(params["NE"], count, abs_tol=1e-9), "BJT NE/abstract count differs")
         else:
-            components = _parameter_area(kind, params, scale)
+            components = _parameter_area(kind, params, scale, hierarchy_mag2=hierarchy_mag2)
             area = math.fsum(components.values())
-            row.update(area_basis="W*L+AS+AD" if kind == "MOS" else "native_A",
+            row.update(area_basis=MOS_AREA_BASIS if kind == "MOS" else "native_A",
                        area_components_um2=components)
-        row["area_um2"] = _positive(area * hierarchy_mag2, "extracted device area")
+        extracted = area
+        if kind == "MOS":
+            extracted = components["channel_um2"] + _diffusion_um2(params, scale, hierarchy_mag2)
+        row["extracted_area_um2"] = _positive(extracted, "extracted device area")
+        row["area_um2"] = _positive(area, "credited device area")
         rows.append(row)
     _require(rows, "No reachable extracted devices")
-    totals = {kind: math.fsum(r["area_um2"] for r in rows if r["kind"] == kind)
-              for kind in ("MOS", "R", "C", "BJT")}
-    public_kinds = {"MOS": "mos", "R": "resistor", "C": "capacitor", "BJT": "bjt"}
     return {"status": "complete", "name": AREA_VERSION, "area_version": AREA_VERSION,
-            "area_definition": AREA_DEFINITION, "area_um2": math.fsum(totals.values()),
-            "kind_totals_um2": {public_kinds[k]: v for k, v in totals.items()}, "device_rows": rows,
+            "area_definition": AREA_DEFINITION, **device_area_totals(rows), "device_rows": rows,
             "coverage": {"status": "complete", "source_netlist_sha256": source_sha,
                          "matching_archived_reference_paths": [str(p) for p in archived_sources],
                          "source_device_rows": len(source_rows),
@@ -379,7 +400,7 @@ def extract_device_area(lvsdb_path: Path, *, top: str, lvs_result_path: Path,
                          "logical_kind_counts": dict(Counter(r["kind"] for r in rows)),
                          "physical_abstract_count": sum(r["physical_abstract_count"] for r in rows),
                          "physical_kind_counts": {k: sum(r["physical_abstract_count"] for r in rows
-                                                         if r["kind"] == k) for k in totals},
+                                                         if r["kind"] == k) for k in _KIND_NAMES},
                          "matched_source_inventory": inventory,
                          "method": "all_native_xref_devices_plus_original_source_model_area_invariants"},
             "unit_evidence": dict(unit, internal_layout_dbu_um=database.internal_layout().dbu),

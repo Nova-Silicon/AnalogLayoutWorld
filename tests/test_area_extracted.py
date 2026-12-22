@@ -62,6 +62,22 @@ class ExtractedAreaTests(unittest.TestCase):
         self.assertAlmostEqual(area["channel_um2"], 1.5, places=9)
         self.assertAlmostEqual(area["sd_diffusion_um2"], expected_cap, places=9)
 
+    def test_hierarchical_mos_matches_flat_physical_dimensions(self):
+        child = {"W": SCALE, "L": 0.15 * SCALE,
+                 "AS": 0.75 * AREA_SCALE, "AD": 0.75 * AREA_SCALE}
+        # Shrinking the cell takes its diffusion below the physical cap.
+        for mag, expected in ((0.5, 0.4125), (1.0, 1.15), (2.0, 2.6)):
+            with self.subTest(mag=mag):
+                flat = {k: v * (mag if k in ("W", "L") else mag**2) for k, v in child.items()}
+                terms = _parameter_area("MOS", child, SCALE, hierarchy_mag2=mag**2)
+                self.assertEqual(terms, _parameter_area("MOS", flat, SCALE))
+                self.assertAlmostEqual(sum(terms.values()), expected)
+
+    def test_passive_area_scales_once_with_hierarchy(self):
+        for kind in ("R", "C"):
+            terms = _parameter_area(kind, {"A": 2 * AREA_SCALE}, SCALE, hierarchy_mag2=4)
+            self.assertEqual(sum(terms.values()), 8.0)
+
     def test_parallel_mos_mirror_orientation_invariance(self):
         # Two equivalent W=1.0 um, L=0.5 um parallel MOS devices with asymmetric S/D.
         # Under KLayout 0.30.12 (#2494) or S==D parallel devices, mirroring one device
@@ -129,6 +145,9 @@ class ExtractedAreaTests(unittest.TestCase):
             res_b = measure_extracted_area(ext_b, extraction_script=script, expected_top="top")
 
         self.assertAlmostEqual(res_a["area_um2"], res_b["area_um2"], places=9)
+        self.assertAlmostEqual(res_a["area_um2"], 24.07)
+        self.assertAlmostEqual(res_a["extracted_area_um2"], 42.47)
+        self.assertEqual(res_a["extracted_area_um2"], res_b["extracted_area_um2"])
         rows = {row["instance"]: row for row in res_a["device_rows"]}
         # X0: normal 1*0.5 + (0.285+0.285) = 1.07
         self.assertAlmostEqual(rows["X0"]["area_terms_um2"]["sd_um2"], 0.57, places=9)
@@ -136,6 +155,8 @@ class ExtractedAreaTests(unittest.TestCase):
         # X1: bloated 20.4 capped to 2 * 0.50 * 2 = 2.0 -> total 1.0 + 2.0 = 3.0
         self.assertAlmostEqual(rows["X1"]["area_terms_um2"]["sd_um2"], 2.0, places=9)
         self.assertAlmostEqual(rows["X1"]["area_um2"], 3.0, places=9)
+        self.assertAlmostEqual(rows["X1"]["extracted_area_um2"], 21.4)
+        self.assertEqual(rows["X1"]["area_basis"], "W*L+min(AS+AD,1.00um*W)")
         # X2: MIM unchanged = 20.0
         self.assertAlmostEqual(rows["X2"]["area_um2"], 20.0, places=9)
 

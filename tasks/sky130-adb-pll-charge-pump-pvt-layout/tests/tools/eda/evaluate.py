@@ -369,7 +369,7 @@ def evaluate(submission_dir: Path, task: Path, out: Path, profile: str = "full",
               "limitations": [pex.LIMITATION,
                               "LVS does not independently audit nf or original logical-instance grouping.",
                               "Source is archived, not executed; regeneration is not verified.",
-                              "Raw extracted-device-area ratio is retained; scored area credit is capped at its target. "
+                              "Area utilization uses effective device area after the MOS diffusion cap. "
                               "TT is not full-specification coverage."],
               "timeout_policy": {"per_tool_seconds": TIMEOUTS}}
     created = False

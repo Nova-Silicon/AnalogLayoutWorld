@@ -18,7 +18,6 @@ import shutil
 import time
 import xml.etree.ElementTree as ET
 
-import klayout.db as kdb
 from .area_extracted import AREA_DEFINITION, AREA_VERSION
 from .pex import layout_port_name
 
@@ -87,17 +86,20 @@ def extracted_area_metrics(gds: Path, top: str, task: Path, total_area_um2: floa
     else:
         raise ValueError(f"Unknown LVS area backend: {backend!r}")
     area = detail.get("area_um2")
+    extracted = detail.get("extracted_area_um2")
     totals = detail.get("kind_totals_um2")
     if (detail.get("status") != "complete" or type(area) not in (int, float)
             or not math.isfinite(area) or area <= 0 or not isinstance(totals, dict)
+            or type(extracted) not in (int, float) or not math.isfinite(extracted) or extracted < area
             or any(type(value) not in (int, float) or not math.isfinite(value) or value < 0
                    for value in totals.values())
             or not math.isclose(math.fsum(totals.values()), area, rel_tol=1e-12, abs_tol=1e-8)):
         raise ValueError("Native device-area measurement is incomplete or inconsistent")
+    # Both ratios feed the scorer before target normalization, after the MOS cap.
     ratio = area / total_area_um2
     if not math.isfinite(ratio) or ratio <= 0:
         raise ValueError("Native device-area ratio must be positive and finite")
-    return {**base, "effective_area_um2": area, "extracted_area_um2": area,
+    return {**base, "effective_area_um2": area, "extracted_area_um2": extracted,
             "raw_area_utilization": ratio, "area_utilization": ratio,
             "kind_totals_um2": totals, "area_utilization_status": "measured",
             "area_utilization_reason": None, "device_area": detail,
@@ -109,6 +111,8 @@ def extracted_area_metrics(gds: Path, top: str, task: Path, total_area_um2: floa
 
 
 def geometry(gds: Path, top: str) -> dict:
+    import klayout.db as kdb
+
     layout = kdb.Layout()
     try:
         layout.read(str(gds))
@@ -212,6 +216,8 @@ def lvs_report(path: Path, top: str, ports: list[str], *,
     port (present in the layout, the reference, or both) is accepted. Every
     other pin keeps the historical exact-pairing rule.
     """
+    import klayout.db as kdb
+
     database = kdb.LayoutVsSchematic()
     database.read(str(path))
     entries = list(database.each_log_entry())

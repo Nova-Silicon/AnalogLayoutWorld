@@ -3,12 +3,16 @@ from __future__ import annotations
 
 from copy import deepcopy
 import hashlib
+import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from analoglayoutworld import scoring
+from eda.verify import extracted_area_metrics
 
 
 TASK = "sky130-adb-ahuja-compensated-two-stage-load-range-pvt-layout"
@@ -41,6 +45,30 @@ def observations(task: str = TASK) -> dict:
 
 
 class ScoringContractTests(unittest.TestCase):
+    def test_area_gate_uses_credited_area_even_when_extracted_area_is_large(self):
+        # Isolate the reporting/scoring boundary from native LVS extraction.
+        detail = {"status": "complete", "area_um2": 4.5, "extracted_area_um2": 61.5,
+                  "kind_totals_um2": {"mos": 4.5}}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            gds, lvs = root / "layout.gds", root / "result.json"
+            gds.write_bytes(b"test-input")
+            (root / "constraints.json").write_text("{}")
+            (root / "circuit.spice").write_text(".subckt top\n.ends\n")
+            lvs.write_text(json.dumps({"check": "lvs", "status": "passed", "top": "top",
+                                       "input_sha256": hashlib.sha256(gds.read_bytes()).hexdigest()}))
+            with patch("eda.area_extracted.extract_device_area", return_value=detail):
+                report = extracted_area_metrics(gds, "top", root, 100.0, lvs)
+        self.assertEqual(report["extracted_area_um2"], 61.5)
+        self.assertEqual(report["effective_area_um2"], 4.5)
+        self.assertEqual(report["raw_area_utilization"], 0.045)
+        self.assertEqual(report["area_utilization"], 0.045)
+        facts = observations()
+        facts["stages"]["area"]["tool_result"].update(report)
+        result = scoring.score_submission(**facts)
+        self.assertFalse(result["bonuses_eligible"])
+        self.assertEqual(result["score"], 0.3)
+
     def test_frozen_protocol_parameters_require_an_explicit_version_review(self):
         path = Path(scoring.__file__).with_name("data") / "paper-v1.json"
         expected = "8cb1bc1b25443497c84605ab1a3b66ce5773b99b7ced4adfc6375c7ac9992690"
