@@ -14,7 +14,9 @@ import math
 from pathlib import Path
 import re
 
-VERSION = "gds-native-device-area-v1"
+from .area_extracted import MAX_MOS_SD_EXT_UM, MOS_AREA_BASIS, device_area_totals
+
+VERSION = "gds-native-device-area-v2"
 _MOS = frozenset({
     "sky130_fd_pr__nfet_01v8", "sky130_fd_pr__pfet_01v8",
     "sky130_fd_pr__nfet_01v8_lvt", "sky130_fd_pr__pfet_01v8_lvt",
@@ -95,7 +97,7 @@ def measure_extracted_area(extracted_path, *, extraction_script,
                            expected_top=None, allowed_models=None):
     """Return complete native area terms or fail rather than skip a device.
 
-    MOS: W*L + AS + AD; MIM: W*L dielectric plate; qualified poly resistor:
+    MOS: W*L plus capped AS + AD for scoring. MIM: W*L dielectric plate. Poly resistor:
     W*L resistive body.  Each physical statement contributes once.  External
     callers must authenticate this evidence against the selected GDS result;
     ``extract_from_result`` provides that archived-verifier binding.
@@ -152,25 +154,30 @@ def measure_extracted_area(extracted_path, *, extraction_script,
             raise ValueError(f"Unexpected {kind} terminal count: {tokens[0]}")
         native = {key: _number(value, f"{tokens[0]}.{key}", zero=key in {"as", "ad", "ps", "pd"})
                   for key, value in params.items()}
-        terms = {"channel_um2": native["w"] * native["l"],
-                 "source_um2": native["as"], "drain_um2": native["ad"]} if kind == "MOS" else {
-                     "plate_um2" if kind == "C" else "body_um2": native["w"] * native["l"]}
+        core = native["w"] * native["l"]
+        if kind == "MOS":
+            diffusion = native["as"] + native["ad"]
+            terms = {"channel_um2": core,
+                     "sd_um2": min(diffusion, 2.0 * MAX_MOS_SD_EXT_UM * native["w"])}
+            extracted = core + diffusion
+        else:
+            terms = {"plate_um2" if kind == "C" else "body_um2": core}
+            extracted = core
         area = math.fsum(terms.values())
-        if not math.isfinite(area) or area <= 0:
+        if not math.isfinite(extracted) or not math.isfinite(area) or area <= 0:
             raise ValueError("Native device area is not finite and positive")
         rows.append({"instance": tokens[0], "source_line": number, "model": model,
                      "kind": kind, "native_parameters": native, "area_terms_um2": terms,
+                     "area_basis": MOS_AREA_BASIS if kind == "MOS" else "W*L",
+                     "extracted_area_um2": extracted,
                      "area_um2": area, "counted_once": True})
     if top is None or not ended or not rows:
         raise ValueError("Incomplete or empty extracted top")
     models = Counter(row["model"] for row in rows)
-    totals = {name: math.fsum(row["area_um2"] for row in rows if row["kind"] == kind)
-              for name, kind in (("mos", "MOS"), ("resistor", "R"),
-                                 ("capacitor", "C"), ("bjt", "BJT"))}
-    area = math.fsum(totals.values())
-    return {"schema": "alb-magic-extracted-device-area-v1", "status": "complete",
-            "reference_area_version": VERSION, "device_area_um2": area, "area_um2": area,
-            "kind_totals_um2": totals, "device_rows": rows, "top": top, "ports": ports,
+    totals = device_area_totals(rows)
+    return {"schema": "alb-magic-extracted-device-area-v2", "status": "complete",
+            "reference_area_version": VERSION, "device_area_um2": totals["area_um2"], **totals,
+            "device_rows": rows, "top": top, "ports": ports,
             "models": dict(models), "coverage": {"complete": True, "physical_devices": len(rows),
                 "devices_accounted": len(rows), "unsupported_devices": 0, "missing_parameters": 0},
             "unit_evidence": {"backend": "magic_ngspice_ext2spice", "scale": "off",

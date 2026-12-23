@@ -52,11 +52,19 @@ area ratio, and the fixed morphology screen gate the applicable bonuses accordin
 to the scorer. Their exact per-task values are in the versioned parameter file.
 The area exponent is 2, with completion capped at 1.
 
-Effective area comes from extracted, reference-corresponding devices. It is not
-a sum of PCell bounding boxes and is not a W×L-only estimate. MOS contributions
-include channel and source/drain diffusion areas; native resistor/capacitor area
-and BJT recognition regions are used. Different devices may overlap, so the raw
-ratio can exceed 1.
+After LVS, the `extracted-device-area-v2` report records the sum of device
+areas before the diffusion cap in `extracted_area_um2` and the sum credited
+for scoring in `effective_area_um2`. For each MOS device, the extracted area
+is `W × L + AS + AD`, where AS and AD are the source and drain diffusion areas.
+The scorer credits `W × L + min(AS + AD, 1.00 µm × W)` using physical dimensions
+at the top level. The 1.00 µm limit is a scoring parameter. KLayout applies
+the cap per extracted device after parallel merging, and Magic applies it per
+physical device statement. Resistors, capacitors and BJT recognition regions
+contribute their full extracted areas.
+
+Both `raw_area_utilization` and `area_utilization` divide the credited area
+by the manufacturing bounding box area before normalization to the task target.
+The ratio can exceed 1 when device regions overlap.
 
 Engineering quality uses programmatic matching, critical-routing and power
 measurements. Category weights are 0.40/0.45/0.15, with independent saturation
